@@ -1,0 +1,236 @@
+[pool]
+db_path = "data/llmpool.db"
+cache_enabled = true
+cache_ttl_seconds = 604800        # 7 days default for exact-match hash cache
+default_timeout_seconds = 30.0
+max_retries_per_candidate = 1     # Keep low so free caps don't burn on loops
+max_candidates_per_call = 4       # Failover cap across a tier
+log_prompts = false               # Metadata only by default (saves disk + privacy)
+paid_enabled = false              # Hard safety switch: must explicitly flip true
+paid_daily_usd_cap = 0.00         # Extra spend guard even if paid_enabled = true
+cooldown_429_seconds = 60         # Default cooldown if Retry-After header is absent
+cooldown_5xx_seconds = 45
+cooldown_auth_seconds = 3600      # 1h bench on 401/403 misconfig
+
+# ---------------------------------------------------------------------------
+# Providers (all OpenAI-compatible; ${VAR} expands from .env / environment)
+# ---------------------------------------------------------------------------
+
+[providers.cloudflare]
+enabled = true
+base_url = "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/ai/v1"
+api_key_env = "CLOUDFLARE_API_TOKEN"
+json_mode = "json_object"         # "json_schema" | "json_object" | "prompt"
+
+[providers.groq]
+enabled = true
+base_url = "https://api.groq.com/openai/v1"
+api_key_env = "GROQ_API_KEY"
+json_mode = "json_object"
+
+[providers.openrouter]
+enabled = true
+base_url = "https://openrouter.ai/api/v1"
+api_key_env = "OPENROUTER_API_KEY"
+json_mode = "json_object"
+
+[providers.openrouter.default_headers]
+X-Title = "llmpool"
+
+[providers.openrouter_paid]
+enabled = false
+paid = true
+base_url = "https://openrouter.ai/api/v1"
+api_key_env = "OPENROUTER_PAID_API_KEY"
+json_mode = "json_schema"
+
+[providers.gemini]
+enabled = true
+base_url = "https://generativelanguage.googleapis.com/v1beta/openai/"
+api_key_env = "GEMINI_API_KEY"
+json_mode = "json_schema"
+
+[providers.nvidia]
+enabled = false                   # Non-commercial/prototyping only; enable if desired
+base_url = "https://integrate.api.nvidia.com/v1"
+api_key_env = "NVIDIA_API_KEY"
+json_mode = "json_object"
+
+# ---------------------------------------------------------------------------
+# Shared Quota Groups (for limits shared across multiple models on 1 provider)
+# ---------------------------------------------------------------------------
+
+[quota_groups.cloudflare_neurons]
+daily_neurons = 10000
+reset = "utc_midnight"
+
+[quota_groups.openrouter_free]
+rpm = 20
+rpd = 50                          # Bump to 1000 if you do the one-time $10 top-up
+reset = "utc_midnight"
+
+# ---------------------------------------------------------------------------
+# Models (check live limits in each provider console before relying heavily)
+# ---------------------------------------------------------------------------
+
+[models."cloudflare/qwen3-30b"]
+provider = "cloudflare"
+model_id = "@cf/qwen/qwen3-30b-a3b-fp8"
+quota_group = "cloudflare_neurons"
+rpm = 300
+context_tokens = 32768
+max_output_tokens = 4096
+neurons_per_1m_in = 4625
+neurons_per_1m_out = 30475
+strip_think = true
+vision = false
+
+[models."cloudflare/gpt-oss-20b"]
+provider = "cloudflare"
+model_id = "@cf/openai/gpt-oss-20b"
+quota_group = "cloudflare_neurons"
+rpm = 300
+context_tokens = 131072
+max_output_tokens = 4096
+neurons_per_1m_in = 18182
+neurons_per_1m_out = 27273
+strip_think = true
+vision = false
+
+[models."cloudflare/gpt-oss-120b"]
+provider = "cloudflare"
+model_id = "@cf/openai/gpt-oss-120b"
+quota_group = "cloudflare_neurons"
+rpm = 300
+context_tokens = 131072
+max_output_tokens = 4096
+neurons_per_1m_in = 31818
+neurons_per_1m_out = 68182
+strip_think = true
+vision = false
+
+[models."groq/qwen3.8-27b"]
+provider = "groq"
+model_id = "qwen/qwen3.8-27b"
+rpm = 10
+rpd = 100
+tpm = 8000
+tpd = 200000
+reset = "utc_midnight"
+context_tokens = 131072
+max_output_tokens = 4096
+strip_think = true
+vision = false
+
+[models."groq/gpt-oss-20b"]
+provider = "groq"
+model_id = "openai/gpt-oss-20b"
+rpm = 10
+rpd = 100
+tpm = 8000
+tpd = 200000
+reset = "utc_midnight"
+context_tokens = 131072
+max_output_tokens = 4096
+strip_think = true
+vision = false
+
+[models."groq/gpt-oss-120b"]
+provider = "groq"
+model_id = "openai/gpt-oss-120b"
+rpm = 10
+rpd = 100
+tpm = 8000
+tpd = 200000
+reset = "utc_midnight"
+context_tokens = 131072
+max_output_tokens = 4096
+strip_think = true
+vision = false
+
+[models."openrouter/nemotron-3-ultra-free"]
+provider = "openrouter"
+model_id = "nvidia/nemotron-3-ultra-550b-a55b:free"
+quota_group = "openrouter_free"
+context_tokens = 1000000
+max_output_tokens = 4096
+strip_think = true
+vision = false
+
+[models."openrouter/nemotron-3.5-super-vl-free"]
+provider = "openrouter"
+model_id = "nvidia/nemotron-3.5-super-vl:free"
+quota_group = "openrouter_free"
+context_tokens = 1000000
+max_output_tokens = 4096
+strip_think = true
+vision = true
+
+[models."openrouter/glm-5.3-free"]
+provider = "openrouter"
+model_id = "z-ai/glm-5.3:free"
+quota_group = "openrouter_free"
+context_tokens = 1000000
+max_output_tokens = 4096
+strip_think = true
+vision = false
+
+[models."gemini/gemini-3.8-flash"]
+provider = "gemini"
+model_id = "gemini-3.8-flash"
+rpm = 5                           # Conservative default — verify in AI Studio Rate Limits
+rpd = 20
+reset = "pacific_midnight"
+context_tokens = 1048576
+max_output_tokens = 8192
+strip_think = false
+vision = true
+
+[models."openrouter_paid/deepseek-v4.1-flash"]
+provider = "openrouter_paid"
+model_id = "deepseek/deepseek-v4.1-flash"
+paid = true
+rpm = 60
+context_tokens = 200000
+max_output_tokens = 8192
+input_usd_per_1m = 0.15
+output_usd_per_1m = 0.60
+strip_think = true
+vision = false
+
+# ---------------------------------------------------------------------------
+# Capability Tiers (callers request a tier, never a hardcoded model ID)
+# ---------------------------------------------------------------------------
+
+[tiers.fast-json]
+candidates = [
+    "cloudflare/qwen3-30b",
+    "groq/qwen3.8-27b",
+    "groq/gpt-oss-20b",
+    "cloudflare/gpt-oss-20b",
+    "openrouter/glm-5.3-free",
+]
+
+[tiers.smart-json]
+candidates = [
+    "groq/gpt-oss-120b",
+    "cloudflare/gpt-oss-120b",
+    "openrouter/nemotron-3-ultra-free",
+    "openrouter/glm-5.3-free",
+    "gemini/gemini-3.8-flash",
+]
+paid_fallback = ["openrouter_paid/deepseek-v4.1-flash"]
+
+[tiers.vision-json]
+candidates = [
+    "gemini/gemini-3.8-flash",
+    "openrouter/nemotron-3.5-super-vl-free",
+    "cloudflare/gemma-4-26b",
+]
+
+[tiers.fast-text]
+candidates = [
+    "cloudflare/qwen3-30b",
+    "groq/gpt-oss-20b",
+    "openrouter/glm-5.3-free",
+]

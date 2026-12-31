@@ -1,0 +1,30 @@
+# Secrets & local state
+.env
+.env.*
+!.env.example
+data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite*
+
+# Optional local overrides (pool.toml has no raw keys, so track it only if you want)
+config/pool.local.toml
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+
+# Editors / OS
+.vscode/
+.vs/
+*.sln
+Thumbs.db
+Desktop.ini
