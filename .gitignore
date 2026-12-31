@@ -8,7 +8,8 @@ data/
 *.db-shm
 *.sqlite*
 
-# Optional local overrides (pool.toml has no raw keys, so track it only if you want)
+# Local pool config (keep pool.example.toml tracked as the template)
+config/pool.toml
 config/pool.local.toml
 
 # Python
