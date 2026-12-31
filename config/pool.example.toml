@@ -4,12 +4,12 @@ cache_enabled = true
 cache_ttl_seconds = 604800        # 7 days default for exact-match hash cache
 default_timeout_seconds = 30.0
 max_retries_per_candidate = 1     # Keep low so free caps don't burn on loops
-max_candidates_per_call = 4       # Failover cap across a tier
+max_candidates_per_call = 6       # Allows reaching deep overflow tiers during storms
 log_prompts = false               # Metadata only by default (saves disk + privacy)
 paid_enabled = false              # Hard safety switch: must explicitly flip true
 paid_daily_usd_cap = 0.00         # Extra spend guard even if paid_enabled = true
 cooldown_429_seconds = 60         # Default cooldown if Retry-After header is absent
-cooldown_5xx_seconds = 45
+cooldown_5xx_seconds = 45         # Doubles on repeated failures (capped 30m)
 cooldown_auth_seconds = 3600      # 1h bench on 401/403 misconfig
 
 # ---------------------------------------------------------------------------
@@ -28,8 +28,22 @@ base_url = "https://api.groq.com/openai/v1"
 api_key_env = "GROQ_API_KEY"
 json_mode = "json_object"
 
-[providers.openrouter]
+[providers.gemini]
 enabled = true
+base_url = "https://generativelanguage.googleapis.com/v1beta/openai/"
+api_key_env = "GEMINI_API_KEY"
+json_mode = "json_schema"
+timeout_seconds = 18.0
+
+[providers.nvidia]
+enabled = true                    # Non-commercial/prototyping only
+base_url = "https://integrate.api.nvidia.com/v1"
+api_key_env = "NVIDIA_API_KEY"
+json_mode = "json_object"
+timeout_seconds = 25.0
+
+[providers.openrouter]
+enabled = false
 base_url = "https://openrouter.ai/api/v1"
 api_key_env = "OPENROUTER_API_KEY"
 json_mode = "json_object"
@@ -44,20 +58,8 @@ base_url = "https://openrouter.ai/api/v1"
 api_key_env = "OPENROUTER_PAID_API_KEY"
 json_mode = "json_schema"
 
-[providers.gemini]
-enabled = true
-base_url = "https://generativelanguage.googleapis.com/v1beta/openai/"
-api_key_env = "GEMINI_API_KEY"
-json_mode = "json_schema"
-
-[providers.nvidia]
-enabled = false                   # Non-commercial/prototyping only; enable if desired
-base_url = "https://integrate.api.nvidia.com/v1"
-api_key_env = "NVIDIA_API_KEY"
-json_mode = "json_object"
-
 # ---------------------------------------------------------------------------
-# Shared Quota Groups (for limits shared across multiple models on 1 provider)
+# Shared Quota Groups
 # ---------------------------------------------------------------------------
 
 [quota_groups.cloudflare_neurons]
@@ -66,24 +68,38 @@ reset = "utc_midnight"
 
 [quota_groups.openrouter_free]
 rpm = 20
-rpd = 50                          # Bump to 1000 if you do the one-time $10 top-up
+rpd = 50
 reset = "utc_midnight"
 
 # ---------------------------------------------------------------------------
-# Models (check live limits in each provider console before relying heavily)
+# Models (benchmark-tuned late Dec 2026)
 # ---------------------------------------------------------------------------
 
-[models."cloudflare/qwen3-30b"]
+[models."cloudflare/gemma-4-26b"]
 provider = "cloudflare"
-model_id = "@cf/qwen/qwen3-30b-a3b-fp8"
+model_id = "@cf/google/gemma-4-26b-a4b-it"
 quota_group = "cloudflare_neurons"
 rpm = 300
-context_tokens = 32768
+context_tokens = 256000
 max_output_tokens = 4096
-neurons_per_1m_in = 4625
-neurons_per_1m_out = 30475
+neurons_per_1m_in = 9091
+neurons_per_1m_out = 27273
+strip_think = true
+vision = true
+extra_body = { chat_template_kwargs = { enable_thinking = false } }
+
+[models."cloudflare/glm-4.7-flash"]
+provider = "cloudflare"
+model_id = "@cf/zai-org/glm-4.7-flash"
+quota_group = "cloudflare_neurons"
+rpm = 300
+context_tokens = 131072
+max_output_tokens = 4096
+neurons_per_1m_in = 5500
+neurons_per_1m_out = 36400
 strip_think = true
 vision = false
+extra_body = { chat_template_kwargs = { enable_thinking = false } }
 
 [models."cloudflare/gpt-oss-20b"]
 provider = "cloudflare"
@@ -148,6 +164,170 @@ max_output_tokens = 4096
 strip_think = true
 vision = false
 
+[models."gemini/gemma-4-26b"]
+provider = "gemini"
+model_id = "gemma-4-26b-a4b-it"
+rpm = 30
+tpm = 16000
+rpd = 14400
+reset = "pacific_midnight"
+context_tokens = 262144
+max_output_tokens = 8192
+strip_think = true
+vision = true
+extra_body = { reasoning_effort = "minimal" }
+
+[models."gemini/gemma-4-31b"]
+provider = "gemini"
+model_id = "gemma-4-31b-it"
+rpm = 30
+tpm = 16000
+rpd = 14400
+reset = "pacific_midnight"
+context_tokens = 262144
+max_output_tokens = 8192
+strip_think = true
+vision = true
+extra_body = { reasoning_effort = "minimal" }
+
+[models."gemini/3.5-flash-lite"]
+provider = "gemini"
+model_id = "gemini-3.5-flash-lite"
+rpm = 15
+tpm = 250000
+rpd = 500
+reset = "pacific_midnight"
+context_tokens = 1048576
+max_output_tokens = 8192
+strip_think = false
+vision = true
+extra_body = { reasoning_effort = "minimal" }
+
+[models."gemini/3.1-flash-lite"]
+provider = "gemini"
+model_id = "gemini-3.1-flash-lite"
+rpm = 15
+tpm = 250000
+rpd = 500
+reset = "pacific_midnight"
+context_tokens = 1048576
+max_output_tokens = 8192
+strip_think = false
+vision = true
+extra_body = { reasoning_effort = "minimal" }
+
+[models."gemini/helium"]
+provider = "gemini"
+model_id = "gemini-helium"
+rpm = 5
+tpm = 250000
+rpd = 20
+reset = "pacific_midnight"
+context_tokens = 1048576
+max_output_tokens = 8192
+strip_think = false
+vision = true
+extra_body = { reasoning_effort = "minimal" }
+
+[models."gemini/4-hydrogen"]
+provider = "gemini"
+model_id = "gemini-4-hydrogen"
+rpm = 5
+tpm = 250000
+rpd = 20
+reset = "pacific_midnight"
+context_tokens = 1048576
+max_output_tokens = 8192
+strip_think = false
+vision = true
+extra_body = { reasoning_effort = "low" }
+
+[models."gemini/3.8-flash"]
+provider = "gemini"
+model_id = "gemini-3.8-flash"
+rpm = 5
+tpm = 250000
+rpd = 20
+reset = "pacific_midnight"
+context_tokens = 1048576
+max_output_tokens = 8192
+strip_think = false
+vision = true
+extra_body = { reasoning_effort = "low" }
+
+[models."gemini/3.6-flash"]
+provider = "gemini"
+model_id = "gemini-3.6-flash"
+rpm = 5
+tpm = 250000
+rpd = 20
+reset = "pacific_midnight"
+context_tokens = 1048576
+max_output_tokens = 8192
+strip_think = false
+vision = true
+extra_body = { reasoning_effort = "low" }
+
+[models."nvidia/nemotron-3.5-lightning-30b"]
+provider = "nvidia"
+model_id = "nvidia/nemotron-3.5-lightning-30b-a3b"
+rpm = 40
+context_tokens = 1000000
+max_output_tokens = 4096
+strip_think = true
+vision = false
+extra_body = { chat_template_kwargs = { enable_thinking = false } }
+
+[models."nvidia/nemotron-3.5-super-vl-120b"]
+provider = "nvidia"
+model_id = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+rpm = 40
+context_tokens = 1000000
+max_output_tokens = 4096
+strip_think = true
+vision = true
+extra_body = { chat_template_kwargs = { enable_thinking = false } }
+
+[models."nvidia/nemotron-3-ultra-550b"]
+provider = "nvidia"
+model_id = "nvidia/nemotron-3-ultra-550b-a55b"
+rpm = 40
+context_tokens = 1000000
+max_output_tokens = 4096
+strip_think = true
+vision = false
+extra_body = { chat_template_kwargs = { enable_thinking = false } }
+
+[models."nvidia/qwen4-35b-a3b"]
+provider = "nvidia"
+model_id = "qwen/qwen4-35b-a3b"
+rpm = 40
+context_tokens = 1000000
+max_output_tokens = 4096
+strip_think = true
+vision = true
+extra_body = { chat_template_kwargs = { enable_thinking = false } }
+
+[models."nvidia/glm-5.3-flash"]
+provider = "nvidia"
+model_id = "z-ai/glm-5.3-flash"
+rpm = 40
+context_tokens = 131072
+max_output_tokens = 4096
+strip_think = true
+vision = false
+extra_body = { reasoning_effort = "low" }
+
+[models."nvidia/kimi-k3.1-pro"]
+provider = "nvidia"
+model_id = "moonshotai/kimi-k3.1-pro"
+enabled = false
+rpm = 40
+context_tokens = 131072
+max_output_tokens = 4096
+strip_think = true
+vision = false
+
 [models."openrouter/nemotron-3-ultra-free"]
 provider = "openrouter"
 model_id = "nvidia/nemotron-3-ultra-550b-a55b:free"
@@ -175,17 +355,6 @@ max_output_tokens = 4096
 strip_think = true
 vision = false
 
-[models."gemini/gemini-3.8-flash"]
-provider = "gemini"
-model_id = "gemini-3.8-flash"
-rpm = 5                           # Conservative default — verify in AI Studio Rate Limits
-rpd = 20
-reset = "pacific_midnight"
-context_tokens = 1048576
-max_output_tokens = 8192
-strip_think = false
-vision = true
-
 [models."openrouter_paid/deepseek-v4.1-flash"]
 provider = "openrouter_paid"
 model_id = "deepseek/deepseek-v4.1-flash"
@@ -199,38 +368,69 @@ strip_think = true
 vision = false
 
 # ---------------------------------------------------------------------------
-# Capability Tiers (callers request a tier, never a hardcoded model ID)
+# Capability Tiers (empirically ranked from full multi-suite benchmark)
 # ---------------------------------------------------------------------------
 
 [tiers.fast-json]
 candidates = [
-    "cloudflare/qwen3-30b",
     "groq/qwen3.8-27b",
-    "groq/gpt-oss-20b",
-    "cloudflare/gpt-oss-20b",
-    "openrouter/glm-5.3-free",
+    "nvidia/nemotron-3.5-super-vl-120b",
+    "gemini/3.1-flash-lite",
+    "cloudflare/gemma-4-26b",
+    "nvidia/nemotron-3-ultra-550b",
+    "gemini/3.5-flash-lite",
+    "gemini/gemma-4-26b",
+]
+
+[tiers.batch-json]
+candidates = [
+    "gemini/3.1-flash-lite",
+    "gemini/3.5-flash-lite",
+    "nvidia/nemotron-3-ultra-550b",
+    "cloudflare/gemma-4-26b",
+    "nvidia/nemotron-3.5-super-vl-120b",
+    "groq/gpt-oss-120b",
 ]
 
 [tiers.smart-json]
 candidates = [
+    "nvidia/nemotron-3.5-super-vl-120b",
+    "nvidia/nemotron-3-ultra-550b",
+    "gemini/3.1-flash-lite",
+    "cloudflare/gemma-4-26b",
     "groq/gpt-oss-120b",
-    "cloudflare/gpt-oss-120b",
-    "openrouter/nemotron-3-ultra-free",
-    "openrouter/glm-5.3-free",
-    "gemini/gemini-3.8-flash",
+    "nvidia/qwen4-35b-a3b",
+    "gemini/3.5-flash-lite",
+    "gemini/gemma-4-26b",
 ]
 paid_fallback = ["openrouter_paid/deepseek-v4.1-flash"]
 
+[tiers.long-json]
+candidates = [
+    "nvidia/nemotron-3.5-super-vl-120b",
+    "nvidia/nemotron-3.5-lightning-30b",
+    "gemini/3.5-flash-lite",
+    "nvidia/qwen4-35b-a3b",
+    "cloudflare/gemma-4-26b",
+    "nvidia/nemotron-3-ultra-550b",
+    "gemini/gemma-4-26b",
+]
+
 [tiers.vision-json]
 candidates = [
-    "gemini/gemini-3.8-flash",
-    "openrouter/nemotron-3.5-super-vl-free",
+    "gemini/3.1-flash-lite",
     "cloudflare/gemma-4-26b",
+    "gemini/gemma-4-26b",
+    "nvidia/nemotron-3.5-super-vl-120b",
+    "nvidia/qwen4-35b-a3b",
+    "gemini/3.5-flash-lite",
 ]
 
 [tiers.fast-text]
 candidates = [
-    "cloudflare/qwen3-30b",
-    "groq/gpt-oss-20b",
-    "openrouter/glm-5.3-free",
+    "groq/qwen3.8-27b",
+    "nvidia/nemotron-3.5-super-vl-120b",
+    "cloudflare/gemma-4-26b",
+    "gemini/3.1-flash-lite",
+    "gemini/gemma-4-26b",
 ]

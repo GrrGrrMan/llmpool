@@ -224,6 +224,7 @@ class PoolRouter:
                 model_scope_key(model.alias),
                 float(self.config.pool.cooldown_5xx_seconds),
                 "timeout/connection",
+                backoff=True,
                 now_ts=now_ts,
             )
             return "timeout"
@@ -243,6 +244,7 @@ class PoolRouter:
                     model_scope_key(model.alias),
                     delay,
                     f"http {status_code}",
+                    backoff=True,
                     now_ts=now_ts,
                 )
                 return "5xx"

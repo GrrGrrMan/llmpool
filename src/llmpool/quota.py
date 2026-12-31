@@ -344,12 +344,13 @@ class QuotaTracker:
         seconds: float,
         reason: str,
         *,
+        backoff: bool = False,
+        max_seconds: float = 1800.0,
         now_ts: float | None = None,
     ) -> float:
-        """Bench a scope key for at least `seconds`, tracking consecutive failures."""
+        """Bench a scope key for at least `seconds`, optionally doubling on repeat failures."""
         now = time.time() if now_ts is None else now_ts
-        duration = max(1.0, float(seconds))
-        target_until = now + duration
+        base_duration = max(1.0, float(seconds))
 
         with self._db.tx() as conn:
             existing = conn.execute(
@@ -358,10 +359,14 @@ class QuotaTracker:
             ).fetchone()
             if existing is None:
                 failures = 1
-                until_ts = target_until
             else:
                 failures = int(existing["failures"]) + 1
-                until_ts = max(float(existing["until_ts"]), target_until)
+
+            duration = base_duration
+            if backoff and failures > 1:
+                duration = min(float(max_seconds), base_duration * (2 ** min(failures - 1, 5)))
+            target_until = now + duration
+            until_ts = target_until if existing is None else max(float(existing["until_ts"]), target_until)
 
             conn.execute(
                 """
