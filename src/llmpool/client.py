@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import mimetypes
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -10,7 +11,7 @@ from pydantic import BaseModel
 from llmpool.config import load_config
 from llmpool.db import PoolDB
 from llmpool.router import PoolRouter
-from llmpool.types import PoolConfig, PoolResponse
+from llmpool.types import PoolConfig, PoolResponse, Sensitivity
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -72,6 +73,10 @@ class PoolClient:
         cache_ttl: int | None = None,
         allow_paid_fallback: bool = True,
         extra_cache_key: dict[str, Any] | None = None,
+        sensitivity: Sensitivity = "personal",
+        custom_terms: Mapping[str, str] | None = None,
+        scrub_pii: bool | None = None,
+        block_on_secret: bool = False,
     ) -> PoolResponse[T]:
         msg_list = self._coerce_messages(messages, system=system)
         return self.router.complete_json(
@@ -85,6 +90,10 @@ class PoolClient:
             cache_ttl=cache_ttl,
             allow_paid_fallback=allow_paid_fallback,
             extra_cache_key=extra_cache_key,
+            sensitivity=sensitivity,
+            custom_terms=custom_terms,
+            scrub_pii=scrub_pii,
+            block_on_secret=block_on_secret,
         )
 
     def complete_text(
@@ -99,6 +108,10 @@ class PoolClient:
         cache_ttl: int | None = None,
         allow_paid_fallback: bool = True,
         extra_cache_key: dict[str, Any] | None = None,
+        sensitivity: Sensitivity = "personal",
+        custom_terms: Mapping[str, str] | None = None,
+        scrub_pii: bool | None = None,
+        block_on_secret: bool = False,
     ) -> PoolResponse[str]:
         msg_list = self._coerce_messages(messages, system=system)
         return self.router.complete_text(
@@ -110,6 +123,10 @@ class PoolClient:
             cache_ttl=cache_ttl,
             allow_paid_fallback=allow_paid_fallback,
             extra_cache_key=extra_cache_key,
+            sensitivity=sensitivity,
+            custom_terms=custom_terms,
+            scrub_pii=scrub_pii,
+            block_on_secret=block_on_secret,
         )
 
     def complete_vision_json(
@@ -127,6 +144,10 @@ class PoolClient:
         cache: bool | None = None,
         cache_ttl: int | None = None,
         allow_paid_fallback: bool = True,
+        sensitivity: Sensitivity = "personal",
+        custom_terms: Mapping[str, str] | None = None,
+        scrub_pii: bool | None = None,
+        block_on_secret: bool = False,
     ) -> PoolResponse[T]:
         image_url = _encode_image_to_url(image, mime_type=mime_type)
         messages: list[dict[str, Any]] = []
@@ -151,6 +172,10 @@ class PoolClient:
             cache=cache,
             cache_ttl=cache_ttl,
             allow_paid_fallback=allow_paid_fallback,
+            sensitivity=sensitivity,
+            custom_terms=custom_terms,
+            scrub_pii=scrub_pii,
+            block_on_secret=block_on_secret,
         )
 
     def status(self) -> dict[str, Any]:
@@ -162,6 +187,7 @@ class PoolClient:
                 "enabled": p.enabled,
                 "ready": p.is_ready,
                 "paid": p.paid,
+                "privacy": p.privacy,
                 "missing_env": list(p.missing_env_vars),
             }
             for name, p in sorted(self.config.providers.items())

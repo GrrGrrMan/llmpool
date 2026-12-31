@@ -16,6 +16,11 @@ from llmpool.quota import (
     parse_retry_after,
     provider_scope_key,
 )
+from llmpool.redact import (
+    ALLOWED_PRIVACY_BY_SENSITIVITY,
+    RedactionSession,
+    collect_env_secrets,
+)
 from llmpool.sanitize import (
     build_prompt_preview,
     estimate_messages_tokens,
@@ -24,13 +29,17 @@ from llmpool.sanitize import (
     has_vision_content,
     strip_think_tags,
 )
+from collections.abc import Mapping
+
 from llmpool.types import (
     AllCandidatesExhaustedError,
     JsonMode,
     ModelConfig,
     PoolConfig,
     PoolResponse,
+    PrivacyBlockedError,
     ProviderConfig,
+    Sensitivity,
     Usage,
 )
 
@@ -147,6 +156,7 @@ class PoolRouter:
         self._client_factory = client_factory or _default_client_factory
         self._clock = clock
         self._clients: dict[str, Any] = {}
+        self._env_secrets = collect_env_secrets(config.providers)
 
     def _get_client(self, provider: ProviderConfig) -> Any:
         client = self._clients.get(provider.name)
@@ -300,6 +310,10 @@ class PoolRouter:
         cache_ttl: int | None = None,
         allow_paid_fallback: bool = True,
         extra_cache_key: dict[str, Any] | None = None,
+        sensitivity: Sensitivity = "personal",
+        custom_terms: Mapping[str, str] | None = None,
+        scrub_pii: bool | None = None,
+        block_on_secret: bool = False,
     ) -> PoolResponse[T]:
         use_cache = self.config.pool.cache_enabled if cache is None else cache
         ttl = self.config.pool.cache_ttl_seconds if cache_ttl is None else cache_ttl
@@ -307,11 +321,24 @@ class PoolRouter:
         schema_name = response_model.__name__
         schema_json = json.dumps(schema_dict, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
         needs_vision = has_vision_content(messages)
+        if sensitivity == "restricted" and needs_vision:
+            raise PrivacyBlockedError("Restricted sensitivity forbids sending images (cannot scrub text in pixels)")
+
+        allowed_privacy = ALLOWED_PRIVACY_BY_SENSITIVITY[sensitivity]
+        effective_scrub_pii = (sensitivity != "public") if scrub_pii is None else scrub_pii
+        redactor = RedactionSession()
+        safe_messages = redactor.scrub_messages(
+            messages,
+            env_secrets=self._env_secrets,
+            custom_terms=custom_terms,
+            scrub_pii=effective_scrub_pii,
+            block_on_secret=block_on_secret,
+        )
         now = self._clock()
 
         cache_key = compute_cache_key(
             tier=tier,
-            messages=messages,
+            messages=safe_messages,
             schema_version=schema_version,
             schema_name=schema_name,
             schema_json=schema_json,
@@ -322,7 +349,7 @@ class PoolRouter:
             hit = self.cache.get(cache_key, now_ts=now)
             if hit is not None:
                 try:
-                    parsed = response_model.model_validate_json(hit.response_text)
+                    parsed = redactor.rehydrate_model(response_model.model_validate_json(hit.response_text))
                     usage = Usage(input_tokens=hit.input_tokens, output_tokens=hit.output_tokens)
                     self._log_call(
                         tier=tier,
@@ -333,7 +360,7 @@ class PoolRouter:
                         cache_hit=True,
                         latency_ms=0,
                         usage=usage,
-                        messages=messages,
+                        messages=safe_messages,
                         now_ts=now,
                     )
                     return PoolResponse(
@@ -346,12 +373,13 @@ class PoolRouter:
                         cache_hit=True,
                         usage=usage,
                         latency_ms=0,
+                        meta={"secrets_redacted": redactor.secrets_redacted, "pii_redacted": redactor.pii_redacted},
                     )
                 except ValidationError:
                     # Cached entry no longer matches updated Python schema; treat as miss.
                     pass
 
-        prepared_messages = _inject_json_instruction(messages, schema_name, schema_json)
+        prepared_messages = _inject_json_instruction(safe_messages, schema_name, schema_json)
         est_input = estimate_messages_tokens(prepared_messages)
         attempts: list[tuple[str, str]] = []
         candidates_tried = 0
@@ -370,6 +398,7 @@ class PoolRouter:
                 est_input,
                 estimated_output_tokens=min(max_tokens or 512, model.max_output_tokens, 512),
                 require_vision=needs_vision,
+                allowed_privacy=allowed_privacy,
                 now_ts=now,
             )
             if not decision.allowed:
@@ -511,7 +540,7 @@ class PoolRouter:
                     now_ts=call_now,
                 )
                 return PoolResponse(
-                    data=parsed,
+                    data=redactor.rehydrate_model(parsed),
                     raw_text=raw_text,
                     tier=tier,
                     model_alias=alias,
@@ -521,6 +550,11 @@ class PoolRouter:
                     usage=total_usage,
                     latency_ms=latency_ms,
                     attempts=attempts,
+                    meta={
+                        "sensitivity": sensitivity,
+                        "secrets_redacted": redactor.secrets_redacted,
+                        "pii_redacted": redactor.pii_redacted,
+                    },
                 )
 
         raise AllCandidatesExhaustedError(tier, attempts)
@@ -536,15 +570,32 @@ class PoolRouter:
         cache_ttl: int | None = None,
         allow_paid_fallback: bool = True,
         extra_cache_key: dict[str, Any] | None = None,
+        sensitivity: Sensitivity = "personal",
+        custom_terms: Mapping[str, str] | None = None,
+        scrub_pii: bool | None = None,
+        block_on_secret: bool = False,
     ) -> PoolResponse[str]:
         use_cache = self.config.pool.cache_enabled if cache is None else cache
         ttl = self.config.pool.cache_ttl_seconds if cache_ttl is None else cache_ttl
         needs_vision = has_vision_content(messages)
+        if sensitivity == "restricted" and needs_vision:
+            raise PrivacyBlockedError("Restricted sensitivity forbids sending images (cannot scrub text in pixels)")
+
+        allowed_privacy = ALLOWED_PRIVACY_BY_SENSITIVITY[sensitivity]
+        effective_scrub_pii = (sensitivity != "public") if scrub_pii is None else scrub_pii
+        redactor = RedactionSession()
+        safe_messages = redactor.scrub_messages(
+            messages,
+            env_secrets=self._env_secrets,
+            custom_terms=custom_terms,
+            scrub_pii=effective_scrub_pii,
+            block_on_secret=block_on_secret,
+        )
         now = self._clock()
 
         cache_key = compute_cache_key(
             tier=tier,
-            messages=messages,
+            messages=safe_messages,
             schema_version="text:1",
             extra=extra_cache_key,
         )
@@ -562,11 +613,11 @@ class PoolRouter:
                     cache_hit=True,
                     latency_ms=0,
                     usage=usage,
-                    messages=messages,
+                    messages=safe_messages,
                     now_ts=now,
                 )
                 return PoolResponse(
-                    data=hit.response_text,
+                    data=redactor.rehydrate_text(hit.response_text),
                     raw_text=hit.raw_text,
                     tier=tier,
                     model_alias=hit.model_alias,
@@ -575,9 +626,10 @@ class PoolRouter:
                     cache_hit=True,
                     usage=usage,
                     latency_ms=0,
+                    meta={"secrets_redacted": redactor.secrets_redacted, "pii_redacted": redactor.pii_redacted},
                 )
 
-        est_input = estimate_messages_tokens(messages)
+        est_input = estimate_messages_tokens(safe_messages)
         attempts: list[tuple[str, str]] = []
         candidates_tried = 0
         max_candidates = self.config.pool.max_candidates_per_call
@@ -595,6 +647,7 @@ class PoolRouter:
                 est_input,
                 estimated_output_tokens=min(max_tokens or 512, model.max_output_tokens, 512),
                 require_vision=needs_vision,
+                allowed_privacy=allowed_privacy,
                 now_ts=now,
             )
             if not decision.allowed:
@@ -611,7 +664,7 @@ class PoolRouter:
                     client=client,
                     model=model,
                     provider=provider,
-                    messages=messages,
+                    messages=safe_messages,
                     temperature=temperature,
                     max_tokens=effective_max_tokens,
                     response_format=None,
@@ -678,7 +731,7 @@ class PoolRouter:
                 now_ts=call_now,
             )
             return PoolResponse(
-                data=cleaned,
+                data=redactor.rehydrate_text(cleaned),
                 raw_text=raw_text,
                 tier=tier,
                 model_alias=alias,
@@ -688,6 +741,11 @@ class PoolRouter:
                 usage=u,
                 latency_ms=latency_ms,
                 attempts=attempts,
+                meta={
+                    "sensitivity": sensitivity,
+                    "secrets_redacted": redactor.secrets_redacted,
+                    "pii_redacted": redactor.pii_redacted,
+                },
             )
 
         raise AllCandidatesExhaustedError(tier, attempts)

@@ -146,6 +146,7 @@ class QuotaTracker:
         *,
         estimated_output_tokens: int = 256,
         require_vision: bool = False,
+        allowed_privacy: frozenset[str] | None = None,
         now_ts: float | None = None,
     ) -> QuotaDecision:
         """Return whether a request can be dispatched to this model right now."""
@@ -159,6 +160,8 @@ class QuotaTracker:
             return QuotaDecision(False, f"provider '{provider.name}' missing env: {missing}")
         if not model.enabled:
             return QuotaDecision(False, "model disabled")
+        if allowed_privacy is not None and provider.privacy not in allowed_privacy:
+            return QuotaDecision(False, f"provider privacy '{provider.privacy}' blocked for sensitivity")
         if require_vision and not model.vision:
             return QuotaDecision(False, "model lacks vision support")
         if estimated_input_tokens > model.context_tokens:
@@ -428,6 +431,7 @@ class QuotaTracker:
                     "provider": provider.name,
                     "ready": provider.is_ready and model.enabled,
                     "paid": self._cfg.is_model_paid(model),
+                    "privacy": provider.privacy,
                     "quota_group": model.quota_group,
                     "rpm_used": reqs_1m,
                     "rpm_limit": model.rpm,

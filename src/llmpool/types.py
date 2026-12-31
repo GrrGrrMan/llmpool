@@ -7,6 +7,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 JsonMode = Literal["json_schema", "json_object", "prompt"]
 ResetPolicy = Literal["utc_midnight", "pacific_midnight", "rolling_24h"]
+PrivacyLevel = Literal["zdr", "no_train", "trains"]
+Sensitivity = Literal["public", "personal", "restricted"]
 
 T = TypeVar("T")
 
@@ -30,6 +32,10 @@ class UnknownTierError(PoolError):
 
 class SpendCapExceededError(PoolError):
     """Raised when paid fallback is blocked by paid_enabled or paid_daily_usd_cap."""
+
+
+class PrivacyBlockedError(PoolError):
+    """Raised when a request violates sensitivity/secret guardrails."""
 
 
 class AllCandidatesExhaustedError(PoolError):
@@ -73,6 +79,7 @@ class ProviderConfig(_StrictModel):
     base_url: str
     api_key_env: str
     json_mode: JsonMode = "json_object"
+    privacy: PrivacyLevel = "no_train"
     timeout_seconds: float | None = Field(default=None, gt=0)
     default_headers: dict[str, str] = Field(default_factory=dict)
 

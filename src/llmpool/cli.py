@@ -47,7 +47,8 @@ def _cmd_status(pool: PoolClient, args: argparse.Namespace) -> int:
         state = "READY" if p["ready"] else ("DISABLED" if not p["enabled"] else "MISSING_ENV")
         extra = f" (missing: {', '.join(p['missing_env'])})" if not p["ready"] and p["enabled"] else ""
         paid_tag = " [PAID]" if p["paid"] else ""
-        print(f"  {p['name']:<16} {state:<12}{paid_tag}{extra}")
+        priv = f" [{p.get('privacy', 'no_train')}]"
+        print(f"  {p['name']:<16} {state:<12}{priv:<11}{paid_tag}{extra}")
 
     if snap["groups"]:
         print("\nQuota Groups:")
@@ -105,12 +106,13 @@ def _cmd_test(pool: PoolClient, args: argparse.Namespace) -> int:
             f"Extract structured specs from this listing:\n{sample}",
             _RamListingDemo,
             cache=not args.no_cache,
+            sensitivity=args.sensitivity,
         )
         _print_response(resp)
         return 0
 
     prompt = args.prompt or "Reply with exactly: llmpool online"
-    resp = pool.complete_text(args.tier, prompt, cache=not args.no_cache)
+    resp = pool.complete_text(args.tier, prompt, cache=not args.no_cache, sensitivity=args.sensitivity)
     _print_response(resp)
     return 0
 
@@ -151,6 +153,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_test.add_argument("--prompt", default=None, help="Custom prompt text.")
     p_test.add_argument("--json-demo", action="store_true", help="Test structured JSON extraction.")
     p_test.add_argument("--no-cache", action="store_true", help="Bypass cache for this test.")
+    p_test.add_argument(
+        "--sensitivity",
+        choices=("public", "personal", "restricted"),
+        default="public",
+        help="Privacy sensitivity gate for this test.",
+    )
 
     return parser
 
